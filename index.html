@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Планер">
+<meta name="theme-color" content="#eaf4fb">
+<title>Планер дня</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #eaf4fb;
+    color: #1c2b3a;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    overscroll-behavior: none;
+  }
+  #app {
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+    transition: background 0.8s ease;
+  }
+  header {
+    padding: 14px 18px 6px;
+    font-size: 22px; font-weight: 700;
+    display: flex; justify-content: space-between; align-items: center;
+    color: #1c2b3a;
+    transition: color 0.5s;
+  }
+  header .date { font-size: 13px; font-weight: 400; color: #6b7c8c; transition: color 0.5s; }
+
+  #board {
+    flex: 1;
+    position: relative;
+    margin: 8px 12px;
+    border-radius: 26px;
+    overflow: hidden;
+    touch-action: none;
+    background: linear-gradient(160deg, #f0f8ff 0%, #dcecf8 40%, #cfe3f3 100%);
+    box-shadow: inset 0 2px 12px rgba(120, 160, 200, 0.25);
+    transition: background 0.9s ease, box-shadow 0.9s ease;
+  }
+  #board::before {
+    content: "";
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(circle at 20% 25%, rgba(255,255,255,0.7) 0%, transparent 35%),
+      radial-gradient(circle at 80% 70%, rgba(255,255,255,0.5) 0%, transparent 40%);
+    pointer-events: none;
+    transition: opacity 0.9s ease;
+  }
+
+  #app.allDone header { color: #ffffff; }
+  #app.allDone header .date { color: rgba(255,255,255,0.75); }
+  #app.allDone #board {
+    background: linear-gradient(180deg, #1e5fa8 0%, #2a7bc4 40%, #3d95d8 75%, #5bb0e8 100%);
+    box-shadow: inset 0 2px 20px rgba(0, 40, 90, 0.45), 0 0 30px rgba(60, 140, 220, 0.4);
+  }
+  #app.allDone #board::before {
+    opacity: 0.35;
+    background:
+      radial-gradient(circle at 25% 15%, rgba(255,255,255,0.55) 0%, transparent 40%),
+      radial-gradient(circle at 75% 85%, rgba(200,230,255,0.4) 0%, transparent 45%);
+  }
+
+  /* ---------- ПЛИТКА: невыполненная — бледная ---------- */
+  .tile {
+    position: absolute;
+    color: rgba(255,255,255,0.78);
+    border-radius: 22px;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center;
+    padding: 8px;
+    font-weight: 600;
+    line-height: 1.2;
+    /* приглушённая тень, без свечения */
+    box-shadow: 0 2px 6px rgba(60, 100, 140, 0.18);
+    /* приглушаем сам цвет */
+    filter: saturate(0.55) brightness(1.12);
+    opacity: 0.72;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+    word-break: break-word;
+    transition: box-shadow 0.25s ease, filter 0.3s ease, opacity 0.3s ease,
+                left 0.18s ease, top 0.18s ease;
+    touch-action: none;
+  }
+  .tile.dragging {
+    box-shadow: 0 10px 22px rgba(60, 100, 140, 0.4);
+    z-index: 10;
+    cursor: grabbing;
+    transition: box-shadow 0.25s ease, filter 0.3s ease, opacity 0.3s ease;
+  }
+
+  /* ---------- ВЫПОЛНЕНО: яркая + явное серебристое свечение ---------- */
+  .tile.done {
+    color: #ffffff;
+    opacity: 1;
+    filter: saturate(1.25) brightness(1.08);
+    box-shadow:
+      0 0 0 2px rgba(255,255,255,0.9) inset,
+      0 4px 14px rgba(160, 190, 220, 0.9),
+      0 0 0 3px rgba(235, 245, 255, 0.55),
+      0 0 28px 6px rgba(210, 230, 250, 0.95),
+      0 0 50px 12px rgba(180, 215, 250, 0.55);
+    animation: silverGlow 2.2s ease-in-out infinite;
+  }
+  @keyframes silverGlow {
+    0%, 100% {
+      box-shadow:
+        0 0 0 2px rgba(255,255,255,0.85) inset,
+        0 4px 14px rgba(160,190,220,0.85),
+        0 0 0 3px rgba(235,245,255,0.5),
+        0 0 24px 5px rgba(210,230,250,0.85),
+        0 0 44px 10px rgba(180,215,250,0.45);
+    }
+    50% {
+      box-shadow:
+        0 0 0 2px rgba(255,255,255,1) inset,
+        0 6px 18px rgba(180,205,235,0.95),
+        0 0 0 4px rgba(245,250,255,0.7),
+        0 0 36px 10px rgba(225,240,255,1),
+        0 0 64px 18px rgba(190,220,255,0.7);
+    }
+  }
+
+  .tile .del {
+    position: absolute;
+    top: -7px; right: -7px;
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    background: #ff6b6b;
+    color: #fff;
+    font-size: 15px; line-height: 24px; text-align: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    display: none;
+  }
+  .tile.editing .del { display: block; }
+
+  #bottom {
+    padding: 8px 12px 14px;
+    display: flex; gap: 8px;
+    align-items: center;
+  }
+  #taskInput {
+    flex: 1;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1.5px solid #c3d9ea;
+    background: #ffffff;
+    color: #1c2b3a;
+    font-size: 16px;
+    outline: none;
+  }
+  #taskInput:focus { border-color: #7fb4e6; }
+  #taskInput::placeholder { color: #9db2c4; }
+
+  .add-btn {
+    padding: 14px 18px;
+    border-radius: 16px;
+    border: none;
+    background: #7fb4e6;
+    color: #fff;
+    font-size: 16px; font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .add-btn:active { background: #6aa3d8; }
+
+  #clearBtn {
+    margin-top: 6px;
+    align-self: center;
+    padding: 8px 16px;
+    border-radius: 12px;
+    border: none;
+    background: transparent;
+    color: #8aa0b3;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  #app.allDone #clearBtn { color: rgba(255,255,255,0.7); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span>Мой день</span>
+    <span class="date" id="dateLabel"></span>
+  </header>
+  <div id="board"></div>
+  <div id="bottom">
+    <input id="taskInput" type="text" placeholder="Новая задача..." maxlength="40" autocomplete="off">
+    <button class="add-btn" id="addBtn">+</button>
+  </div>
+  <button id="clearBtn">Очистить всё</button>
+</div>
+
+<script>
+const app       = document.getElementById('app');
+const board     = document.getElementById('board');
+const addBtn    = document.getElementById('addBtn');
+const input     = document.getElementById('taskInput');
+const clearBtn  = document.getElementById('clearBtn');
+const dateLabel = document.getElementById('dateLabel');
+
+const STORAGE_KEY = 'planner_tiles_v5';
+let tiles = [];
+let editingId = null;
+
+const BASE_SIZE = 86;
+const BIG_SIZE  = BASE_SIZE * 2;
+const GAP = 6;
+
+const COLORS = [
+  '#6ea8e8', '#7cc6b8', '#f2a6b8', '#f5c26b', '#b39ddb',
+  '#89c4f4', '#f4a58a', '#9ed6a0', '#e8a0c8', '#7fc4c8'
+];
+
+dateLabel.textContent = new Date().toLocaleDateString('ru-RU', {
+  weekday: 'short', day: 'numeric', month: 'short'
+});
+
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(tiles)); }
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) tiles = JSON.parse(raw);
+  } catch(e) { tiles = []; }
+}
+
+function updateAllDone() {
+  const allDone = tiles.length > 0 && tiles.every(t => t.done);
+  app.classList.toggle('allDone', allDone);
+}
+
+function sizeOf(t) { return t.big ? BIG_SIZE : BASE_SIZE; }
+
+function render() {
+  board.innerHTML = '';
+  tiles.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'tile' + (t.done ? ' done' : '') + (editingId === t.id ? ' editing' : '');
+    const size = sizeOf(t);
+    el.style.width  = size + 'px';
+    el.style.height = size + 'px';
+    el.style.left   = t.x + 'px';
+    el.style.top    = t.y + 'px';
+    el.style.fontSize = Math.max(10, size * 0.15) + 'px';
+    el.style.background = 'linear-gradient(145deg, ' + t.color + ', ' + shade(t.color, -18) + ')';
+    el.dataset.id = t.id;
+
+    const span = document.createElement('span');
+    span.textContent = t.text;
+    el.appendChild(span);
+
+    const del = document.createElement('div');
+    del.className = 'del';
+    del.textContent = '×';
+    del.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      removeTile(t.id);
+    });
+    el.appendChild(del);
+
+    attachGestures(el, t);
+    board.appendChild(el);
+  });
+  updateAllDone();
+}
+
+function shade(hex, percent) {
+  const num = parseInt(hex.slice(1), 16);
+  let r = (num >> 16) + percent;
+  let g = ((num >> 8) & 0x00FF) + percent;
+  let b = (num & 0x0000FF) + percent;
+  r = Math.max(0, Math.min(255, r));
+  g = Math.max(0, Math.min(255, g));
+  b = Math.max(0, Math.min(255, b));
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+}
+
+function rectsOverlap(ax, ay, as, bx, by, bs, gap) {
+  gap = gap || GAP;
+  return ax < bx + bs + gap && ax + as + gap > bx &&
+         ay < by + bs + gap && ay + as + gap > by;
+}
+
+function pushNeighbors(movingId, nx, ny) {
+  const t = tiles.find(x => x.id === movingId);
+  const size = sizeOf(t);
+  let x = nx, y = ny;
+
+  for (let iter = 0; iter < 20; iter++) {
+    let anyMoved = false;
+
+    for (const o of tiles) {
+      if (o.id === movingId) continue;
+      const os = sizeOf(o);
+      if (!rectsOverlap(x, y, size, o.x, o.y, os, GAP)) continue;
+
+      const dx = (o.x + os/2) - (x + size/2);
+      const dy = (o.y + os/2) - (y + size/2);
+      const overlapX = (size + os)/2 + GAP - Math.abs(dx);
+      const overlapY = (size + os)/2 + GAP - Math.abs(dy);
+
+      if (overlapX < overlapY) {
+        const dir = dx >= 0 ? 1 : -1;
+        o.x += dir * overlapX;
+        anyMoved = true;
+      } else {
+        const dir = dy >= 0 ? 1 : -1;
+        o.y += dir * overlapY;
+        anyMoved = true;
+      }
+    }
+
+    for (const o of tiles) {
+      const os = sizeOf(o);
+      const maxX = Math.max(0, board.clientWidth  - os);
+      const maxY = Math.max(0, board.clientHeight - os);
+      if (o.x < 0) { o.x = 0; anyMoved = true; }
+      if (o.y < 0) { o.y = 0; anyMoved = true; }
+      if (o.x > maxX) { o.x = maxX; anyMoved = true; }
+      if (o.y > maxY) { o.y = maxY; anyMoved = true; }
+    }
+
+    for (const o of tiles) {
+      if (o.id === movingId) continue;
+      if (rectsOverlap(x, y, size, o.x, o.y, sizeOf(o), GAP)) {
+        const dx = (x + size/2) - (o.x + sizeOf(o)/2);
+        const dy = (y + size/2) - (o.y + sizeOf(o)/2);
+        const overlapX = (size + sizeOf(o))/2 + GAP - Math.abs(dx);
+        const overlapY = (size + sizeOf(o))/2 + GAP - Math.abs(dy);
+        if (overlapX < overlapY) {
+          x += (dx >= 0 ? 1 : -1) * overlapX;
+        } else {
+          y += (dy >= 0 ? 1 : -1) * overlapY;
+        }
+        anyMoved = true;
+      }
+    }
+
+    if (!anyMoved) break;
+
+    const maxX = Math.max(0, board.clientWidth  - size);
+    const maxY = Math.max(0, board.clientHeight - size);
+    x = Math.max(0, Math.min(maxX, x));
+    y = Math.max(0, Math.min(maxY, y));
+  }
+
+  return { x, y };
+}
+
+function applyPositions() {
+  document.querySelectorAll('.tile').forEach(el => {
+    const t = tiles.find(x => x.id === el.dataset.id);
+    if (!t) return;
+    el.style.left = t.x + 'px';
+    el.style.top  = t.y + 'px';
+  });
+}
+
+function attachGestures(el, t) {
+  let startX, startY, origX, origY;
+  let moved = false, longPressTimer = null;
+  let lastTapTime = 0;
+  let tapTimeout = null;
+
+  el.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    el.setPointerCapture(ev.pointerId);
+    startX = ev.clientX; startY = ev.clientY;
+    origX = t.x; origY = t.y;
+    moved = false;
+    el.classList.add('dragging');
+
+    longPressTimer = setTimeout(() => {
+      editingId = t.id;
+      render();
+    }, 600);
+  });
+
+  el.addEventListener('pointermove', (ev) => {
+    if (!el.classList.contains('dragging')) return;
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      moved = true;
+      clearTimeout(longPressTimer);
+    }
+    const size = sizeOf(t);
+    const maxX = board.clientWidth  - size;
+    const maxY = board.clientHeight - size;
+    let nx = Math.max(0, Math.min(maxX, origX + dx));
+    let ny = Math.max(0, Math.min(maxY, origY + dy));
+
+    const res = pushNeighbors(t.id, nx, ny);
+    t.x = res.x;
+    t.y = res.y;
+    applyPositions();
+  });
+
+  el.addEventListener('pointerup', (ev) => {
+    clearTimeout(longPressTimer);
+    el.classList.remove('dragging');
+
+    if (moved) {
+      save();
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastTapTime < 300) {
+      clearTimeout(tapTimeout);
+      lastTapTime = 0;
+      toggleSize(t);
+    } else {
+      lastTapTime = now;
+      tapTimeout = setTimeout(() => {
+        t.done = !t.done;
+        if (editingId === t.id) editingId = null;
+        save();
+        render();
+      }, 300);
+    }
+  });
+
+  el.addEventListener('pointercancel', () => {
+    clearTimeout(longPressTimer);
+    el.classList.remove('dragging');
+  });
+}
+
+function toggleSize(t) {
+  const oldSize = sizeOf(t);
+  t.big = !t.big;
+  const newSize = sizeOf(t);
+
+  let nx = t.x + (oldSize - newSize) / 2;
+  let ny = t.y + (oldSize - newSize) / 2;
+
+  const res = pushNeighbors(t.id, nx, ny);
+  t.x = res.x;
+  t.y = res.y;
+
+  save();
+  render();
+}
+
+function addTask() {
+  const text = input.value.trim();
+  if (!text) return;
+
+  const used = tiles.map(t => t.color);
+  const free = COLORS.filter(c => !used.includes(c));
+  const color = free.length ? free[0] : COLORS[tiles.length % COLORS.length];
+
+  const maxX = Math.max(0, board.clientWidth  - BASE_SIZE);
+  const maxY = Math.max(0, board.clientHeight - BASE_SIZE);
+  let px = Math.random() * maxX;
+  let py = Math.random() * maxY;
+
+  for (let tries = 0; tries < 40; tries++) {
+    let ok = true;
+    for (const o of tiles) {
+      if (rectsOverlap(px, py, BASE_SIZE, o.x, o.y, sizeOf(o), GAP)) { ok = false; break; }
+    }
+    if (ok) break;
+    px = Math.random() * maxX;
+    py = Math.random() * maxY;
+  }
+
+  tiles.push({
+    id: 't' + Date.now() + Math.random().toString(36).slice(2,6),
+    text: text,
+    x: px,
+    y: py,
+    big: false,
+    color: color,
+    done: false
+  });
+  input.value = '';
+  input.blur();
+  save();
+  render();
+}
+
+addBtn.addEventListener('click', addTask);
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addTask(); }
+});
+
+clearBtn.addEventListener('click', () => {
+  if (tiles.length === 0) return;
+  if (confirm('Удалить все задачи?')) {
+    tiles = []; editingId = null; save(); render();
+  }
+});
+
+function removeTile(id) {
+  tiles = tiles.filter(t => t.id !== id);
+  if (editingId === id) editingId = null;
+  save(); render();
+}
+
+load();
+render();
+
+window.addEventListener('resize', () => {
+  tiles.forEach(t => {
+    const size = sizeOf(t);
+    const maxX = Math.max(0, board.clientWidth  - size);
+    const maxY = Math.max(0, board.clientHeight - size);
+    t.x = Math.min(t.x, maxX);
+    t.y = Math.min(t.y, maxY);
+  });
+  render();
+});
+</script>
+</body>
+</html>
